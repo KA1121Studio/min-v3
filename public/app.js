@@ -921,13 +921,18 @@
         };
       }
       renderRoomList();
+
+      // 【追加】ここでメンバー一覧を最新に更新します
+      if (state.detailsOpen) {
+        renderDetails(r);
+      }
+
     } catch (e) {
       state.messages = state.messages.filter(m => m.id !== temp.id);
       renderMessages();
       showToast(e.message);
     }
   }
-
   /* =====================================================
      詳細パネル
   ===================================================== */
@@ -1412,16 +1417,23 @@
   /* =====================================================
      問い合わせ（管理者）
   ===================================================== */
-  async function renderAdminInquiries(){
+async function renderAdminInquiries(){
     el.adminInquiryList.innerHTML = '<div class="table-row"><div class="grow">読み込み中...</div></div>';
     try {
       const { inquiries } = await api('/api/admin/inquiries');
       el.adminInquiryList.innerHTML = '';
-      if(!inquiries.length){
+      
+      // 【修正】lastMessage（最後のメッセージ）が存在する問い合わせのみに絞り込みます
+      const activeInquiries = inquiries.filter(i => i.lastMessage);
+
+      // inquiries.length を activeInquiries.length に変更
+      if(!activeInquiries.length){
         el.adminInquiryList.innerHTML = '<div class="table-row"><div class="grow">問い合わせはありません</div></div>';
         return;
       }
-      inquiries.forEach(i => {
+      
+      // inquiries.forEach を activeInquiries.forEach に変更
+      activeInquiries.forEach(i => {
         const row = document.createElement('div');
         row.className = 'table-row';
         row.style.cursor = 'pointer';
