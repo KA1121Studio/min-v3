@@ -293,6 +293,11 @@ app.get('/api/rooms/:id/messages', authRequired, async (req, res) => {
    body: { roomId, content }
    ※ フロントは送信後にRealtimeで受信する
 ===================================================== */
+/* =====================================================
+   POST /api/messages
+   body: { roomId, content }
+   ※ フロントは送信後にRealtimeで受信する
+===================================================== */
 app.post('/api/messages', authRequired, async (req, res) => {
   const { roomId, content } = req.body || {};
   if (!roomId) return res.status(400).json({ error: 'roomId が必要です' });
@@ -315,6 +320,16 @@ app.post('/api/messages', authRequired, async (req, res) => {
       .eq('user_id', req.user.sub)
       .maybeSingle();
     if (!m) return res.status(403).json({ error: '参加していません' });
+  }
+
+  // ==========================================
+  // 【追加】オープンチャットの場合、メッセージ送信時に自動でメンバーに追加する
+  // ==========================================
+  if (room.type === 'open') {
+    await supabase.from('room_members').upsert(
+      { room_id: roomId, user_id: req.user.sub },
+      { onConflict: 'room_id,user_id' }
+    );
   }
 
   const { data, error } = await supabase
