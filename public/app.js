@@ -882,57 +882,80 @@
     ta.style.height = Math.min(140, ta.scrollHeight) + 'px';
   }
 
-  async function sendMessage(){
-    const text = el.composerInput.value.trim();
-    if(!text) return;
-    const r = activeRoom();
-    if(!r) return;
+ async function sendMessage() {
+  // 1. 選択中の部屋と、入力されたテキストを取得
+  const r = state.rooms.find(x => x.id === state.currentRoomId);
+  if (!r) return;
+  
+  const input = document.getElementById('message-input');
+  const text = input.value.trim();
+  if (!text) return;
 
-    const temp = {
-      id: 'tmp-' + uid(),
-      userId: state.me.id,
-      name: state.me.name,
-      initials: state.me.initials,
-      colorIdx: state.me.colorIdx,
-      text,
-      time: timeStr(),
-      createdAt: new Date().toISOString(),
-      mine: true,
-      reactions: {},
-      readBy: [],
-    };
-    state.messages.push(temp);
-    el.composerInput.value = '';
-    autoResize();
-    updateSendState();
-    renderMessages();
+  // 2. 送信したらすぐに入力欄を空にする
+  input.value = '';
 
-    try {
-      const { message } = await api('/api/messages', {
-        method: 'POST',
-        body: { roomId: r.id, content: text },
-      });
-      const idx = state.messages.findIndex(m => m.id === temp.id);
-      if(idx >= 0){
-        state.messages[idx] = {
-          ...state.messages[idx],
-          id: message.id,
-          createdAt: message.createdAt,
-        };
-      }
+  // 3. 画面にすぐ表示するための「仮メッセージ」を作成（通信を待たずにサクッと表示するため）
+  const tempId = 'temp-' + Date.now();
+  const tempMsg = {
+    id: tempId,
+    content: text,
+    userId: state.user.id,
+    name: state.user.username,
+    createdAt: new Date().toISOString(),
+    mine: true
+  };
+  state.messages.push(tempMsg);
+  renderRoomList(); // 仮メッセージを画面に反映
+
+  try {
+    // 4. サーバーにメッセージを送信
+    const res = await fetch('/api/messages', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${state.token}`
+      },
+      body: JSON.stringify({
+        roomId: r.id,
+        content: text
+      })
+    });
+
+    if (!res.ok) {
+      const err = await res.json();
+      alert('送信エラー: ' + (err.error || '不明なエラー'));
+      // エラーになったら仮メッセージを取り消す
+      state.messages = state.messages.filter(m => m.id !== tempId);
       renderRoomList();
-
-      // 【追加】ここでメンバー一覧を最新に更新します
-      if (state.detailsOpen) {
-        renderDetails(r);
-      }
-
-    } catch (e) {
-      state.messages = state.messages.filter(m => m.id !== temp.id);
-      renderMessages();
-      showToast(e.message);
+      return;
     }
+
+    // 5. サーバーから正式なデータ（本物のIDや時間）を受け取る
+    const json = await res.json();
+
+    // 仮メッセージを、サーバーから来た正式なデータで上書きする
+    const idx = state.messages.findIndex(m => m.id === tempId);
+    if (idx >= 0) {
+      state.messages[idx] = {
+        ...state.messages[idx],
+        id: json.message.id,
+        createdAt: json.message.createdAt,
+      };
+    }
+    renderRoomList(); // 正式な状態で画面を再描画
+
+    if (state.detailsOpen) {
+      renderDetails(r); 
+    }
+
+  } catch (e) {
+    console.error('通信エラー:', e);
+    alert('通信エラーが発生しました');
+    // エラーになったら仮メッセージを取り消す
+    state.messages = state.messages.filter(m => m.id !== tempId);
+    renderRoomList();
   }
+}
   /* =====================================================
      詳細パネル
   ===================================================== */
