@@ -882,78 +882,70 @@
     ta.style.height = Math.min(140, ta.scrollHeight) + 'px';
   }
 
- async function sendMessage() {
-  // 1. 選択中の部屋と、入力されたテキストを取得
-  const r = state.rooms.find(x => x.id === state.currentRoomId);
+async function sendMessage() {
+  // 1. 選択中の部屋を取得 (変数名は activeRoomId が正解です)
+  const r = state.rooms.find(x => x.id === state.activeRoomId);
   if (!r) return;
   
-  const input = document.getElementById('message-input');
-  const text = input.value.trim();
+  // 2. 入力されたテキストを取得 (入力欄の要素は el.composerInput です)
+  const text = el.composerInput.value.trim();
   if (!text) return;
 
-  // 2. 送信したらすぐに入力欄を空にする
-  input.value = '';
+  // 3. 送信したらすぐに入力欄を空にして、ボタンと高さをリセットする
+  el.composerInput.value = '';
+  updateSendState();
+  autoResize();
 
-  // 3. 画面にすぐ表示するための「仮メッセージ」を作成（通信を待たずにサクッと表示するため）
+  // 4. 画面にすぐ表示するための「仮メッセージ」を作成
   const tempId = 'temp-' + Date.now();
   const tempMsg = {
     id: tempId,
-    content: text,
-    userId: state.user.id,
-    name: state.user.username,
+    userId: state.me.id,        // user ではなく me です
+    name: state.me.name,
+    initials: state.me.initials,
+    colorIdx: state.me.colorIdx,
+    text: text,                 // 画面表示用に text をセット
+    time: timeStr(),
     createdAt: new Date().toISOString(),
-    mine: true
+    mine: true,
+    reactions: {},
+    readBy: []
   };
   state.messages.push(tempMsg);
-  renderRoomList(); // 仮メッセージを画面に反映
+  renderMessages(); // 画面を更新 (app_3.js では renderMessages を使います)
 
   try {
-    // 4. サーバーにメッセージを送信
-    const res = await fetch('/api/messages', {
+    // 5. 用意されている api() 関数を使ってサーバーに送信
+    const data = await api('/api/messages', {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': `Bearer ${state.token}`
-      },
-      body: JSON.stringify({
+      body: {
         roomId: r.id,
         content: text
-      })
+      }
     });
 
-    if (!res.ok) {
-      const err = await res.json();
-      alert('送信エラー: ' + (err.error || '不明なエラー'));
-      // エラーになったら仮メッセージを取り消す
-      state.messages = state.messages.filter(m => m.id !== tempId);
-      renderRoomList();
-      return;
-    }
-
-    // 5. サーバーから正式なデータ（本物のIDや時間）を受け取る
-    const json = await res.json();
-
-    // 仮メッセージを、サーバーから来た正式なデータで上書きする
+    // 6. 仮メッセージを、サーバーから来た正式なデータで上書きする
     const idx = state.messages.findIndex(m => m.id === tempId);
     if (idx >= 0) {
       state.messages[idx] = {
         ...state.messages[idx],
-        id: json.message.id,
-        createdAt: json.message.createdAt,
+        id: data.message.id,
+        createdAt: data.message.createdAt,
+        time: timeStr(data.message.createdAt)
       };
     }
-    renderRoomList(); // 正式な状態で画面を再描画
-
+    
+    // 7. オープンチャット対応：メンバー一覧が開いていれば更新
     if (state.detailsOpen) {
       renderDetails(r); 
     }
 
   } catch (e) {
-    console.error('通信エラー:', e);
-    alert('通信エラーが発生しました');
-    // エラーになったら仮メッセージを取り消す
+    console.error('送信エラー:', e);
+    showToast('送信に失敗しました: ' + e.message); // alert ではなく showToast を使用
+    // エラー時は仮メッセージを消す
     state.messages = state.messages.filter(m => m.id !== tempId);
-    renderRoomList();
+    renderMessages();
   }
 }
   /* =====================================================
